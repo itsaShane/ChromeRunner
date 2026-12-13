@@ -1,0 +1,101 @@
+name: Build Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /opt/android-sdk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip curl libgl1 libegl1 libx11-6 libxext6
+          sudo apt-get install -y libxcursor1 libxi6 libxinerama1 libxrandr2 || true
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot 4.2.2 headless
+        run: |
+          curl -fsSL -o godot.zip https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_linux.x86_64.zip
+          unzip -q godot.zip
+          chmod +x Godot_v4.2.2-stable_linux.x86_64
+          sudo mv Godot_v4.2.2-stable_linux.x86_64 /usr/local/bin/godot
+
+      - name: Install Android export templates
+        run: |
+          curl -fsSL -o templates.tpz https://github.com/godotengine/godot/releases/download/4.2.2-stable/Godot_v4.2.2-stable_export_templates.tpz
+          mkdir -p tmpl "$HOME/.local/share/godot/export_templates/4.2.2.stable"
+          unzip -q templates.tpz -d tmpl
+          find tmpl -type f -exec cp {} "$HOME/.local/share/godot/export_templates/4.2.2.stable/" \;
+          ls "$HOME/.local/share/godot/export_templates/4.2.2.stable/" | grep android
+
+      - name: Install Android SDK
+        run: |
+          sudo mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL -o cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          sudo unzip -q cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+          sudo mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          sudo chown -R runner:runner "$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+
+      - name: Configure Godot editor settings (Java + Android SDK paths)
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+
+          export/android/java_sdk_path="$JAVA_HOME"
+          export/android/android_sdk_path="$ANDROID_HOME"
+          EOF
+
+      - name: Generate debug keystore and wire it into the export preset
+        run: |
+          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          sed -i "s|keystore/debug=\"\"|keystore/debug=\"$PWD/debug.keystore\"|" export_presets.cfg
+          sed -i 's|keystore/debug_user=""|keystore/debug_user="androiddebugkey"|' export_presets.cfg
+          sed -i 's|keystore/debug_password=""|keystore/debug_password="android"|' export_presets.cfg
+
+      - name: Debug export environment
+        run: |
+          grep -E "keystore/debug|gradle_build/use" export_presets.cfg
+          cat "$HOME/.config/godot/editor_settings-4.tres"
+          ls "$HOME/.local/share/godot/export_templates/"
+          ls "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/build-tools" 2>&1 | head -8
+
+      - name: Export APK
+        run: |
+          mkdir -p build
+          godot --headless --verbose --path . --export-debug "Android" build/chrome-runner.apk 2>&1 | tail -50
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chrome-runner-apk
+          path: build/chrome-runner.apk
+
+      - name: Create GitHub release with APK
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_NAME: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+        run: |
+          gh release create "$RELEASE_NAME" build/chrome-runner.apk --title "$RELEASE_NAME" --notes "Automated ChromeRunner build ($RELEASE_NAME)"
