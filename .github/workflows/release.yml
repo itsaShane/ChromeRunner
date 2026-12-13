@@ -76,21 +76,15 @@ jobs:
 
       - name: Debug export environment
         run: |
-          cat > /tmp/check.gd <<'EOF'
-          extends SceneTree
-          func _init():
-          	print("java_sdk=", EditorSettings.get_setting("export/android/java_sdk_path"))
-          	print("android_sdk=", EditorSettings.get_setting("export/android/android_sdk_path"))
-          	print("gradle_template_dir=", EditorPaths.get_singleton().get_export_templates_dir())
-          	quit()
-          EOF
-          godot --headless --path . -s /tmp/check.gd
+          grep -E "keystore/debug|gradle_build/use" export_presets.cfg
+          cat "$HOME/.config/godot/editor_settings-4.tres"
           ls "$HOME/.local/share/godot/export_templates/"
+          ls "$ANDROID_HOME/platform-tools" "$ANDROID_HOME/build-tools" 2>&1 | head -8
 
       - name: Export APK
         run: |
           mkdir -p build
-          godot --headless --verbose --path . --export-debug "Android" build/chrome-runner.apk 2>&1 | tail -40
+          godot --headless --verbose --path . --export-debug "Android" build/chrome-runner.apk 2>&1 | tail -50
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
