@@ -59,6 +59,8 @@ jobs:
         run: |
           mkdir -p "$HOME/.config/godot"
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="ConfigFile" load_steps=1 format=3]
+
           [export]
 
           android/java_sdk_path="$JAVA_HOME"
