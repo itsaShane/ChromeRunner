@@ -74,10 +74,23 @@ jobs:
           sed -i 's|keystore/debug_user=""|keystore/debug_user="androiddebugkey"|' export_presets.cfg
           sed -i 's|keystore/debug_password=""|keystore/debug_password="android"|' export_presets.cfg
 
+      - name: Debug export environment
+        run: |
+          cat > /tmp/check.gd <<'EOF'
+          extends SceneTree
+          func _init():
+          	print("java_sdk=", EditorSettings.get_setting("export/android/java_sdk_path"))
+          	print("android_sdk=", EditorSettings.get_setting("export/android/android_sdk_path"))
+          	print("gradle_template_dir=", EditorPaths.get_singleton().get_export_templates_dir())
+          	quit()
+          EOF
+          godot --headless --path . -s /tmp/check.gd
+          ls "$HOME/.local/share/godot/export_templates/"
+
       - name: Export APK
         run: |
           mkdir -p build
-          godot --headless --path . --export-debug "Android" build/chrome-runner.apk
+          godot --headless --verbose --path . --export-debug "Android" build/chrome-runner.apk 2>&1 | tail -40
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
