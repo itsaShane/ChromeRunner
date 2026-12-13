@@ -25,7 +25,6 @@ var _pebbles: Array = []
 
 func _ready() -> void:
 	_rng.randomize()
-	DisplayServer.screen_set_orientation(DisplayServer.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
 	var ground := ColorRect.new()
 	ground.color = FG
 	ground.position = Vector2(0, GROUND_Y)
